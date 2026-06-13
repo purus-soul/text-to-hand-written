@@ -1,0 +1,835 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>High-Fidelity Handwriting Simulation Tool</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts for handwriting simulation -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Caveat:wght@400;700&family=Indie+Flower&family=Patrick+Hand&family=Gochi+Hand&family=Shadows+Into+Light&family=Just+Another+Hand&family=Delius&family=Kalam:wght@300;400;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome for UI icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        /* Document / Print optimization styles */
+        @media print {
+            body {
+                background: none !important;
+                color: #000 !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-container {
+                width: 100% !important;
+                max-width: 100% !important;
+                box-shadow: none !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: white !important;
+            }
+            .page-sheet {
+                margin: 0 !important;
+                border: none !important;
+                box-shadow: none !important;
+                page-break-after: always;
+                page-break-inside: avoid;
+                width: 210mm !important;
+                height: 297mm !important;
+                box-sizing: border-box !important;
+                position: relative !important;
+                filter: none !important; /* disable lighting shadows for clean prints if needed */
+            }
+            /* Force exact sizing and styling for printer */
+            .paper-lighting-overlay {
+                display: none !important; /* Don't print fake shadows */
+            }
+        }
+
+        /* Screen Preview styles */
+        .page-sheet {
+            width: 210mm;
+            height: 297mm;
+            background-color: #fcfbf7; /* Slightly warm paper tone */
+            box-shadow: 0 14px 45px rgba(0, 0, 0, 0.25);
+            margin: 0 auto 40px auto;
+            padding: 24mm 20mm;
+            box-sizing: border-box;
+            position: relative;
+            overflow: hidden;
+            transition: all 0.2s ease;
+        }
+
+        /* Paper style presets with slight organic imperfections */
+        .paper-blank {
+            background-color: #fdfcf7;
+        }
+
+        .paper-ruled {
+            background-color: #fcfbf7;
+            background-image: linear-gradient(#e2e8f0 1px, transparent 1px);
+            background-size: 100% 28px;
+        }
+        
+        /* Realistic hand-ruled vertical left margin */
+        .paper-ruled::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 55px;
+            width: 1.5px;
+            height: 100%;
+            background-color: rgba(239, 68, 68, 0.25); /* Slight shaky red/pink margin */
+            pointer-events: none;
+        }
+
+        /* Ambient phone photo lighting shadow overlay */
+        .paper-lighting-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: 
+                radial-gradient(circle at 10% 10%, rgba(255,253,245,0.4) 0%, transparent 60%),
+                radial-gradient(circle at 90% 85%, rgba(15,23,42,0.06) 0%, rgba(15,23,42,0.18) 100%);
+            pointer-events: none;
+            mix-blend-mode: multiply;
+            z-index: 5;
+        }
+
+        /* SVG Ink-Bleed outline warping filter to destroy perfect vector font curves */
+        .apply-ink-bleed {
+            filter: url(#ink-bleed-filter);
+        }
+
+        /* Individual character wrapper */
+        .handwritten-char {
+            display: inline-block;
+            white-space: pre;
+            transform-origin: center bottom;
+            transition: transform 0.1s ease;
+        }
+
+        /* Simulated natural correction line strike-through */
+        .mistake-strike {
+            position: relative;
+            display: inline-block;
+        }
+        .mistake-strike::after {
+            content: '';
+            position: absolute;
+            left: -2px;
+            right: -2px;
+            top: 55%;
+            height: 2.5px;
+            background: currentColor;
+            border-radius: 3px;
+            transform: rotate(-1.5deg) scaleY(0.8);
+            opacity: 0.85;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col font-sans">
+
+    <!-- SVG Filters for Ink-Bleed/Fibers, making edges rough -->
+    <svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+        <defs>
+            <filter id="ink-bleed-filter">
+                <!-- Warp the edges slightly to simulate ink bleeding into paper grain -->
+                <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="3" result="noise" />
+                <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.4" xChannelSelector="R" yChannelSelector="G" result="displaced" />
+                <!-- Soften the edges very slightly -->
+                <feGaussianBlur in="displaced" stdDeviation="0.25" result="blurred" />
+                <!-- Darken/Contrast back slightly to solidify the ink -->
+                <feComponentTransfer in="blurred">
+                    <feFuncA type="linear" slope="1.1" />
+                </feComponentTransfer>
+            </filter>
+        </defs>
+    </svg>
+
+    <!-- Header -->
+    <header class="bg-slate-800 border-b border-slate-700 p-4 no-print flex justify-between items-center shadow-md">
+        <div class="flex items-center space-x-3">
+            <div class="bg-blue-600 p-2 rounded-lg text-white">
+                <i class="fa-solid fa-file-signature text-xl"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-lg leading-tight">Ultra-Realistic Handwriting Simulator</h1>
+                <p class="text-xs text-slate-400">Generates authentic-looking homework by introducing character-level variations, line sags, and ink bleed.</p>
+            </div>
+        </div>
+        <div class="flex items-center space-x-2">
+            <button onclick="window.print()" class="bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-semibold py-2 px-5 rounded-lg shadow-lg flex items-center space-x-2 transition-all">
+                <i class="fa-solid fa-file-pdf"></i>
+                <span>Export PDF</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 flex flex-col md:flex-row min-h-0 no-print">
+        
+        <!-- Left Sidebar: Realism Settings & Input -->
+        <aside class="w-full md:w-[480px] bg-slate-800 border-r border-slate-700 flex flex-col h-full overflow-y-auto p-5 space-y-6">
+            
+            <!-- Quick Alert Message -->
+            <div id="notification" class="hidden bg-blue-900/50 border border-blue-500 text-blue-200 p-3 rounded-lg text-sm flex items-center justify-between">
+                <span id="notification-text">Settings updated successfully!</span>
+                <button onclick="closeNotification()" class="text-blue-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <!-- Header Info -->
+            <div class="bg-slate-700/50 p-4 rounded-xl border border-slate-600 space-y-3">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 flex items-center space-x-2">
+                    <i class="fa-solid fa-id-card text-blue-400"></i>
+                    <span>Header Details</span>
+                </h2>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">Top Margin Header Details</label>
+                    <input type="text" id="header-name" value="M. Purushothaman , 145130329 , B4" 
+                           class="w-full bg-slate-800 border border-slate-600 rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500 transition-colors"
+                           placeholder="e.g. Name, Roll No, Batch">
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">Institution</label>
+                        <input type="text" id="header-inst" value="SATHYABAMA INSTITUTE OF SCIENCE AND TECHNOLOGY" 
+                               class="w-full bg-slate-800 border border-slate-600 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 transition-colors">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">Course Code/Title</label>
+                        <input type="text" id="header-dept" value="SISB4152 - BASIC HEALTH & HYGIENE" 
+                               class="w-full bg-slate-800 border border-slate-600 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 transition-colors">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Ultimate Realism Customization Section -->
+            <div class="bg-slate-700/50 p-4 rounded-xl border border-slate-600 space-y-4">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 flex items-center space-x-2">
+                    <i class="fa-solid fa-wand-magic-sparkles text-amber-400"></i>
+                    <span>Realism Controls</span>
+                </h2>
+                
+                <!-- Font Selection (Patrick Hand mirrors the print handwriting beautifully) -->
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">Select Handwriting Profile</label>
+                    <select id="font-family" class="w-full bg-slate-800 border border-slate-600 rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+                        <option value="'Patrick Hand', cursive" selected>Patrick Hand (Neat Vertical Print - Matches Upload)</option>
+                        <option value="'Kalam', cursive">Kalam (Smooth Calligraphy pen)</option>
+                        <option value="'Architects Daughter', cursive">Architects Daughter (Spaced Architectural Print)</option>
+                        <option value="'Caveat', cursive">Caveat (Flowy Ink Pen)</option>
+                    </select>
+                </div>
+
+                <!-- Pen ink selection -->
+                <div>
+                    <label class="block text-xs text-slate-400 mb-2">Pen Ink Color & Depth</label>
+                    <div class="flex items-center space-x-3">
+                        <button onclick="setInkColor('#1e2f5c')" class="ink-btn w-8 h-8 rounded-full bg-[#1e2f5c] border-2 border-white ring-2 ring-transparent transition-all" title="Faded Blue Gel Pen"></button>
+                        <button onclick="setInkColor('#1a1d20')" class="ink-btn w-8 h-8 rounded-full bg-[#1a1d20] border-2 border-transparent transition-all" title="Black Micro-tip Pen"></button>
+                        <button onclick="setInkColor('#1a365d')" class="ink-btn w-8 h-8 rounded-full bg-[#1a365d] border-2 border-transparent transition-all" title="Dark Blue Ballpoint"></button>
+                        <input type="color" id="ink-custom" value="#1e2f5c" oninput="setInkColor(this.value)" class="w-8 h-8 rounded-full border-none cursor-pointer">
+                        <span class="text-xs text-slate-400" id="ink-hex-label">#1e2f5c (Faded Blue)</span>
+                    </div>
+                </div>
+
+                <!-- Micro-adjustments -->
+                <div class="space-y-4 pt-2 border-t border-slate-700">
+                    
+                    <!-- Ink Bleeding / Warping Strength -->
+                    <div>
+                        <div class="flex justify-between text-xs text-slate-400 mb-1">
+                            <span>Ink Bleed / Paper Absorption</span>
+                            <span id="bleed-val">Medium (Realistic)</span>
+                        </div>
+                        <input type="range" id="bleed-strength" min="0" max="3" step="1" value="2" class="w-full accent-blue-500 bg-slate-800">
+                        <span class="text-[10px] text-slate-400 block mt-0.5">Slightly warps letter vector coordinates.</span>
+                    </div>
+
+                    <!-- Character-level spacing jitter -->
+                    <div>
+                        <div class="flex justify-between text-xs text-slate-400 mb-1">
+                            <span>Character Offset Jitter</span>
+                            <span id="jitter-val">Realistic</span>
+                        </div>
+                        <input type="range" id="jitter" min="0" max="4" step="1" value="2" class="w-full accent-blue-500 bg-slate-800">
+                        <span class="text-[10px] text-slate-400 block mt-0.5">Rotates & scales each letter differently.</span>
+                    </div>
+
+                    <!-- Line sags / Drift -->
+                    <div>
+                        <div class="flex justify-between text-xs text-slate-400 mb-1">
+                            <span>Natural Line Drift / Sag</span>
+                            <span id="drift-val">Subtle</span>
+                        </div>
+                        <input type="range" id="line-drift" min="0" max="5" step="1" value="2" class="w-full accent-blue-500 bg-slate-800">
+                        <span class="text-[10px] text-slate-400 block mt-0.5">Causes handwritten lines to sag/slope.</span>
+                    </div>
+
+                    <!-- Natural correction mistakes -->
+                    <div>
+                        <div class="flex justify-between text-xs text-slate-400 mb-1">
+                            <span>Human Correction Mistakes</span>
+                            <span id="mistake-val">Occasional (1.5%)</span>
+                        </div>
+                        <input type="range" id="mistake-rate" min="0" max="5" step="1" value="2" class="w-full accent-blue-500 bg-slate-800">
+                        <span class="text-[10px] text-slate-400 block mt-0.5">Randomly generates realistic pen strikethroughs.</span>
+                    </div>
+                </div>
+
+                <!-- Paper Template & Ambient Shadow -->
+                <div class="space-y-3 pt-2 border-t border-slate-700">
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-2">Paper Backdrop Style</label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="setPaperType('ruled')" id="paper-btn-ruled" class="bg-blue-600 text-white border border-blue-500 rounded py-1.5 text-xs font-semibold transition-all">Ruled (Lined)</button>
+                            <button onclick="setPaperType('blank')" id="paper-btn-blank" class="bg-slate-800 text-slate-300 border border-slate-600 hover:border-slate-500 rounded py-1.5 text-xs font-semibold transition-all">Plain Blank Paper</button>
+                        </div>
+                    </div>
+                    
+                    <div class="flex items-center justify-between pt-1">
+                        <span class="text-xs text-slate-400">Ambient Lighting Shadow</span>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="toggle-lighting" class="sr-only peer" checked onchange="toggleLightingShadow()">
+                            <div class="w-9 h-5 bg-slate-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Content Area Text Editor -->
+            <div class="flex-1 flex flex-col space-y-2 min-h-[300px]">
+                <div class="flex justify-between items-center">
+                    <label class="text-sm font-semibold uppercase tracking-wider text-slate-400 flex items-center space-x-2">
+                        <i class="fa-solid fa-pen-nib text-emerald-400"></i>
+                        <span>Input Assignment Text</span>
+                    </label>
+                    <span class="text-xs text-slate-400" id="word-count">Calculating...</span>
+                </div>
+                <textarea id="editor-text" class="flex-1 w-full bg-slate-800 border border-slate-700 rounded-xl p-4 text-xs text-slate-200 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none leading-relaxed" placeholder="Place text here..."></textarea>
+            </div>
+            
+        </aside>
+
+        <!-- Right Side: Realtime Render Preview of Pages -->
+        <main class="flex-1 bg-slate-950 overflow-y-auto p-6 flex flex-col items-center">
+            
+            <!-- Floating Adjustments Bar -->
+            <div class="bg-slate-800 border border-slate-700 px-4 py-2 rounded-full shadow-lg mb-6 flex items-center space-x-4">
+                <button onclick="changeZoom(-0.1)" class="text-slate-300 hover:text-white transition-colors" title="Zoom Out">
+                    <i class="fa-solid fa-magnifying-glass-minus"></i>
+                </button>
+                <span class="text-xs font-semibold text-slate-300 w-20 text-center" id="zoom-label">90% Zoom</span>
+                <button onclick="changeZoom(0.1)" class="text-slate-300 hover:text-white transition-colors" title="Zoom In">
+                    <i class="fa-solid fa-magnifying-glass-plus"></i>
+                </button>
+                <div class="h-4 w-px bg-slate-700"></div>
+                <button onclick="forceReRender()" class="text-slate-300 hover:text-white transition-colors flex items-center space-x-1" title="Regenerate random hand variations">
+                    <i class="fa-solid fa-arrows-rotate text-emerald-400"></i>
+                    <span class="text-[10px] font-semibold">Re-Jitter / Shuffle</span>
+                </button>
+                <div class="h-4 w-px bg-slate-700"></div>
+                <span class="text-xs text-emerald-400 flex items-center space-x-1" id="page-count-badge">
+                    Calculating Pages
+                </span>
+            </div>
+
+            <!-- Scrollable container for A4 sheets -->
+            <div id="preview-viewport" class="w-full flex-1 flex flex-col items-center overflow-x-auto">
+                <div id="preview-zoom-container" class="origin-top transition-transform duration-100" style="transform: scale(0.9)">
+                    <div id="pages-container" class="print-container">
+                        <!-- Simulated pages generated dynamically will be here -->
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // Pre-loaded complete assignments based on the raw context provided
+        const defaultAssignmentText = `Question 1: Cardiopulmonary Resuscitation (CPR)
+
+Cardiopulmonary Resuscitation (CPR) is an emergency life-saving procedure performed when a person's heartbeat or breathing has stopped. It combines chest compressions and rescue breaths to manually preserve brain function and blood circulation until definitive medical treatment can restore spontaneous circulation. CPR is used in situations such as cardiac arrest, drowning, choking, or electric shock. Immediate CPR can double or triple a victim's chance of survival.
+
+1.1 Objectives of CPR
+- To maintain oxygenated blood circulation to the brain and vital organs.
+- To prevent brain death, which can occur within 4-6 minutes of cardiac arrest.
+- To buy time until advanced medical help (AED or emergency services) arrives.
+
+1.2 The CPR Chain of Survival
+The American Heart Association (AHA) defines the chain of survival as the sequence of steps that, when performed promptly, maximize survival after cardiac arrest:
+1. Early recognition and call for help
+2. Early CPR
+3. Early defibrillation (AED use)
+4. Early advanced life support
+5. Post-cardiac arrest care
+
+1.3 Steps and Procedure of CPR
+Step 1: Ensure Scene Safety
+Before approaching the victim, ensure the surrounding area is safe. Look for hazards such as traffic, fire, electrical wires, or dangerous gases. Your own safety is the top priority.
+
+Step 2: Check for Responsiveness
+Tap the victim's shoulders firmly and shout, "Are you okay?" Look for any response such as movement, moaning, or eye opening. If there is no response, the victim is unresponsive.
+
+Step 3: Call for Emergency Help
+Immediately call or direct someone to call the emergency services (e.g., 108 in India, 911 in the USA). If an Automated External Defibrillator (AED) is nearby, instruct a bystander to retrieve it. Do not delay CPR to seek help alone.
+
+Step 4: Position the Victim
+Place the victim on a firm, flat surface (e.g., the floor). The person should be lying face up (supine position). Kneel beside the victim at the level of their chest.
+
+Step 5: Open the Airway
+Use the head-tilt, chin-lift maneuver: place one hand on the victim's forehead and gently tilt the head back, while using the fingers of the other hand to lift the chin upward. This opens the airway by preventing the tongue from blocking the throat.
+
+Step 6: Check for Normal Breathing
+Look, listen, and feel for breathing for no more than 10 seconds. Look for chest rise and fall, listen for breath sounds, and feel for air against your cheek. Gasping or irregular breathing (agonal breathing) is not normal breathing. If absent, proceed with CPR immediately.
+
+Step 7: Chest Compressions (C - Circulation)
+Chest compressions are the most critical component of CPR. Follow these sub-steps precisely:
+- Hand Placement: Place the heel of one hand on the center of the victim's chest, on the lower half of the sternum (breastbone). Place the other hand on top, interlocking fingers.
+- Body Position: Keep your arms straight, shoulders directly above the victim's chest, and elbows locked.
+- Compression Depth: Press down at least 5 cm (2 inches) for adults. Do not exceed 6 cm to avoid injury.
+- Compression Rate: Perform 100-120 compressions per minute (the beat of the song "Stayin' Alive" matches this rate).
+- Full Chest Recoil: Allow the chest to fully rise (recoil) between compressions. Do not lean on the chest.
+
+Step 8: Rescue Breaths (A & B - Airway & Breathing)
+After 30 chest compressions, give 2 rescue breaths:
+- Re-tilt the head and lift the chin to keep the airway open.
+- Pinch the victim's nose shut.
+- Take a normal breath, seal your lips over the victim's mouth completely, and blow steadily for about 1 second.
+- Watch for chest rise as you deliver the breath.
+- Give the second breath and then resume compressions immediately.
+Note: If you are untrained or unwilling to give rescue breaths, Hands-Only CPR (continuous chest compressions without breaths) is still effective and recommended.
+
+Step 9: Continue Cycles of 30:2
+Continue CPR in cycles of 30 chest compressions followed by 2 rescue breaths. Each cycle takes approximately 23-24 seconds. Continue without interruption until: the victim begins breathing normally, a trained responder or emergency medical service takes over, an AED becomes available, or you are physically too exhausted to continue.
+
+Step 10: Use an AED (if available)
+As soon as an Automated External Defibrillator (AED) is available, switch it on and follow the voice prompts. Attach the pads to the chest as shown, allow the AED to analyze the rhythm, deliver a shock if advised, and immediately resume CPR. Resume 2 minutes of CPR after each shock before re-analyzing.
+
+1.4 CPR for Different Age Groups
+- Adults (>8 years): 30:2 ratio; two hands; depth >= 5 cm.
+- Children (1-8 years): 30:2 ratio; one or two hands; depth about 5 cm (one-third of chest depth).
+- Infants (<1 year): 30:2 ratio; two fingers only; depth about 4 cm. Never tilt head too far back.
+
+1.5 When to Stop CPR
+- The victim shows signs of life (breathing, movement, eye opening).
+- A trained medical professional takes over.
+- The rescuer is physically unable to continue.
+- A physician pronounces the victim dead.
+
+
+Question 2: First Aid Management of Hemorrhage (Bleeding)
+
+Hemorrhage refers to the escape of blood from a ruptured blood vessel, either internally or externally. It is one of the leading causes of preventable death. Prompt and effective first aid can significantly reduce blood loss, prevent shock, and save a life.
+
+2.1 Classification of Hemorrhage
+A. By Type of Blood Vessel Involved:
+- Arterial Hemorrhage: Bright red blood spurting in pulses with each heartbeat. Most dangerous; rapid blood loss.
+- Venous Hemorrhage: Dark red blood flowing steadily. Less pressure but still serious.
+- Capillary Hemorrhage: Slow oozing from minor cuts. Usually self-limiting.
+B. By Location:
+- External Hemorrhage: Visible bleeding from skin wounds.
+- Internal Hemorrhage: Bleeding inside body cavities (abdomen, chest, skull). Not immediately visible but life-threatening.
+
+2.2 Signs and Symptoms of Hemorrhage
+- Visible bleeding or blood-soaked clothing.
+- Pale, cold, and clammy skin.
+- Rapid, weak pulse (tachycardia).
+- Rapid and shallow breathing.
+- Dizziness, confusion, or fainting.
+- Extreme thirst (sign of fluid loss).
+- Drop in blood pressure (hypotension) - sign of hemorrhagic shock.
+
+2.3 General Principles of First Aid for Bleeding (The 4 Cs)
+- Control: Stop or slow down bleeding.
+- Cover: Protect the wound from infection.
+- Comfort: Reassure and keep the victim calm.
+- Call: Seek professional medical help.
+
+2.4 Methods to Control External Hemorrhage
+Method 1: Direct Pressure
+Direct pressure is the most effective and first-line method for controlling external bleeding:
+- Wear gloves or use a clean barrier if available.
+- Place a clean cloth, sterile gauze, or dressing directly on the wound.
+- Apply firm, continuous pressure with the palm or fingers.
+- Maintain pressure for at least 10-15 minutes without lifting the cloth.
+- If blood soaks through, add more dressing on top - do not remove the original cloth.
+
+Method 2: Elevation
+If the wound is on a limb (arm or leg) and there is no suspected fracture, elevate the injured limb above the level of the heart. Gravity reduces the blood pressure at the wound site, slowing blood flow and aiding clot formation. Elevation should be combined with direct pressure, not used alone.
+
+Method 3: Pressure Points
+Apply pressure to an artery supplying the injured area to reduce blood flow. Key pressure points include:
+- Brachial artery: Inner upper arm used for forearm/hand bleeding.
+- Femoral artery: Upper inner thigh - used for lower leg bleeding.
+- Radial artery: Inner wrist - used for hand bleeding.
+This method is used in combination with direct pressure and is most effective for extremity wounds.
+
+Method 4: Tourniquet Application
+A tourniquet is a last-resort method used for life-threatening bleeding from limbs that cannot be controlled by direct pressure. Steps for applying a tourniquet:
+- Apply 5-7 cm (2-3 inches) above the wound, never over a joint.
+- Wrap the tourniquet band around the limb twice and tighten until the bleeding stops.
+- Note the time of application clearly on the victim's skin or tourniquet.
+- Do not remove the tourniquet once applied; only medical personnel should remove it.
+Caution: A tourniquet left too long can cause nerve and tissue damage. Its use is justified only in life-threatening hemorrhage.
+
+Method 5: Wound Packing
+For deep wounds such as stab or gunshot wounds where direct pressure is insufficient, wound packing is used. Sterile gauze (preferably hemostatic gauze such as QuikClot) is firmly packed directly into the wound cavity and pressure is maintained for at least 3 minutes. This is especially useful for junctional wounds (neck, groin, armpit) where tourniquets cannot be applied.
+
+2.5 First Aid for Internal Hemorrhage
+Internal bleeding cannot be directly controlled by a first aider. Management is focused on recognizing the signs and preventing deterioration:
+- Lay the victim flat (recovery position if unconscious).
+- Keep the victim warm with a blanket to prevent hypothermia.
+- Do not give food, water, or medication orally.
+- Monitor breathing and pulse regularly.
+- Call emergency services immediately - internal hemorrhage requires urgent surgical intervention.
+
+2.6 Prevention of Complications: Hemorrhagic Shock
+Excessive blood loss can lead to hemorrhagic (hypovolemic) shock - a life-threatening condition. To prevent shock:
+- Lay the victim flat and raise the legs 15-30 cm (unless head, neck, or spine injury is suspected).
+- Loosen tight clothing around the neck and chest to aid breathing.
+- Keep the victim warm - use blankets or coat. Hypothermia worsens clotting.
+- Reassure the victim - anxiety increases heart rate and worsens blood loss.
+- Do not give anything by mouth.
+- Monitor vital signs (pulse, breathing, consciousness) until medical help arrives.
+
+2.7 Special Situations
+- Nosebleed (Epistaxis): Lean the person slightly forward, pinch the soft part of the nose, and breathe through the mouth for 10-15 minutes. Do not tilt the head back.
+- Embedded Object in Wound: Do NOT remove the object - it may be tamponading (plugging) the vessel. Build padding around it and bandage without pressing on the object.
+- Amputation: Apply tourniquet proximal to the amputation site. Wrap the amputated part in a clean, moist cloth, place it in a sealed plastic bag, and keep it cool (not frozen). Transport it with the victim.
+
+Conclusion:
+Effective hemorrhage management relies on quick recognition, prompt application of the appropriate technique, and timely activation of emergency services. From direct pressure and elevation to tourniquet use and wound packing, each method serves a specific purpose based on the nature and severity of bleeding. Combined with shock prevention measures, these first-aid interventions can be the difference between life and death before professional medical help arrives.`;
+
+        // App State
+        let inkColor = '#1e2f5c'; // Premium Blue Gel Ink
+        let paperType = 'ruled';
+        let zoomScale = 0.9;
+        let ambientLightingEnabled = true;
+
+        // Custom Lists for Random Mistakes (gives a hand-drawn feel)
+        const commonMistakeWords = ["effective", "resuscitation", "procedure", "circulation", "compression", "hemorrhage", "immediate", "object"];
+
+        // DOM Elements
+        const editor = document.getElementById('editor-text');
+        const pagesContainer = document.getElementById('pages-container');
+        const fontSelect = document.getElementById('font-family');
+        const bleedInput = document.getElementById('bleed-strength');
+        const jitterInput = document.getElementById('jitter');
+        const lineDriftInput = document.getElementById('line-drift');
+        const mistakeRateInput = document.getElementById('mistake-rate');
+        const headerNameInput = document.getElementById('header-name');
+        const headerInstInput = document.getElementById('header-inst');
+        const headerDeptInput = document.getElementById('header-dept');
+        const zoomLabel = document.getElementById('zoom-label');
+        const zoomContainer = document.getElementById('preview-zoom-container');
+        const pageCountBadge = document.getElementById('page-count-badge');
+        const wordCountSpan = document.getElementById('word-count');
+
+        // Init Layout Listeners
+        window.addEventListener('DOMContentLoaded', () => {
+            editor.value = defaultAssignmentText;
+            updateWordCount();
+            renderHandwriting();
+            
+            // Listeners
+            editor.addEventListener('input', () => {
+                updateWordCount();
+                renderHandwriting();
+            });
+            
+            fontSelect.addEventListener('change', renderHandwriting);
+            bleedInput.addEventListener('input', (e) => {
+                const labels = ['None (Vector)', 'Light', 'Medium (Realistic)', 'High Bleed'];
+                document.getElementById('bleed-val').textContent = labels[e.target.value];
+                renderHandwriting();
+            });
+            jitterInput.addEventListener('input', (e) => {
+                const labels = ['None', 'Minimal', 'Realistic', 'Loose', 'Extreme'];
+                document.getElementById('jitter-val').textContent = labels[e.target.value];
+                renderHandwriting();
+            });
+            lineDriftInput.addEventListener('input', (e) => {
+                const labels = ['None', 'Imperceptible', 'Subtle', 'Regular Wave', 'Noticeable Wave', 'Unruly'];
+                document.getElementById('drift-val').textContent = labels[e.target.value];
+                renderHandwriting();
+            });
+            mistakeRateInput.addEventListener('input', (e) => {
+                const labels = ['None', 'Sparse (0.5%)', 'Occasional (1.5%)', 'Frequent (3%)', 'Messy (5%)', 'High Mistakes'];
+                document.getElementById('mistake-val').textContent = labels[e.target.value];
+                renderHandwriting();
+            });
+
+            headerNameInput.addEventListener('input', renderHandwriting);
+            headerInstInput.addEventListener('input', renderHandwriting);
+            headerDeptInput.addEventListener('input', renderHandwriting);
+        });
+
+        function updateWordCount() {
+            const words = editor.value.trim().split(/\s+/).filter(w => w.length > 0).length;
+            wordCountSpan.textContent = `${words} words | ${editor.value.length} characters`;
+        }
+
+        function setInkColor(color) {
+            inkColor = color;
+            document.getElementById('ink-custom').value = color;
+            document.getElementById('ink-hex-label').textContent = `Color: ${color}`;
+            renderHandwriting();
+        }
+
+        function setPaperType(type) {
+            paperType = type;
+            ['blank', 'ruled'].forEach(t => {
+                const btn = document.getElementById(`paper-btn-${t}`);
+                if (t === type) {
+                    btn.className = "bg-blue-600 text-white border border-blue-500 rounded py-1.5 text-xs font-semibold transition-all";
+                } else {
+                    btn.className = "bg-slate-800 text-slate-300 border border-slate-600 hover:border-slate-500 rounded py-1.5 text-xs font-semibold transition-all";
+                }
+            });
+            renderHandwriting();
+            showNotification(`Paper style set to ${type.toUpperCase()}`);
+        }
+
+        function toggleLightingShadow() {
+            ambientLightingEnabled = document.getElementById('toggle-lighting').checked;
+            renderHandwriting();
+        }
+
+        function changeZoom(amount) {
+            zoomScale = Math.max(0.4, Math.min(1.5, zoomScale + amount));
+            zoomContainer.style.transform = `scale(${zoomScale})`;
+            zoomLabel.textContent = `${Math.round(zoomScale * 100)}% Zoom`;
+        }
+
+        function forceReRender() {
+            renderHandwriting();
+            showNotification("Variations re-randomized successfully!");
+        }
+
+        function showNotification(text) {
+            const notif = document.getElementById('notification');
+            const notifText = document.getElementById('notification-text');
+            notifText.textContent = text;
+            notif.classList.remove('hidden');
+            setTimeout(() => {
+                notif.classList.add('hidden');
+            }, 3000);
+        }
+
+        // Natural Jitter Algorithms - Generated on the fly to avoid identical characters
+        function applyLetterEngine(char, jitterLevel) {
+            if (char === ' ') return '&nbsp;';
+            if (char === '\n') return '<br/>';
+            
+            const span = document.createElement('span');
+            span.className = "handwritten-char";
+            span.innerText = char;
+
+            if (jitterLevel > 0) {
+                // Micro-rotations on single letters (typically between -2.5 to +2.5 deg)
+                const rotRange = jitterLevel * 0.95;
+                const rRot = (Math.random() - 0.5) * rotRange;
+                
+                // Micro baseline displacement (typical handwriting shifts up and down per letter slightly)
+                const yRange = jitterLevel * 0.35;
+                const rY = (Math.random() - 0.5) * yRange;
+                
+                // Real pressure variations: scale slightly, shift width/tracking
+                const rScale = 0.96 + (Math.random() * 0.08 * (jitterLevel / 4));
+                const tracking = (Math.random() - 0.5) * (jitterLevel * 0.4);
+                
+                // Apply inline styles to override uniformity
+                span.style.transform = `rotate(${rRot}deg) translateY(${rY}px) scale(${rScale})`;
+                span.style.letterSpacing = `${tracking}px`;
+                
+                // Simulate ink flow density changes on the pen ball point (opacity and size)
+                if (Math.random() > 0.8) {
+                    span.style.opacity = 0.85 + (Math.random() * 0.15);
+                }
+            }
+
+            return span;
+        }
+
+        // Core Text-to-Handwriting Layout & Realism Pagination Engine
+        function renderHandwriting() {
+            pagesContainer.innerHTML = ''; // Reset preview container
+
+            const rawText = editor.value;
+            const linesInput = rawText.split('\n');
+
+            const fontStyle = fontSelect.value;
+            const bleedStr = parseInt(bleedInput.value);
+            const jitterLevel = parseInt(jitterInput.value);
+            const lineDriftVal = parseInt(lineDriftInput.value);
+            const mistakeRate = parseInt(mistakeRateInput.value);
+
+            // Create page sheet node
+            function createNewPage(pageNum) {
+                const sheet = document.createElement('div');
+                sheet.className = `page-sheet paper-${paperType} flex flex-col justify-between select-none`;
+                sheet.style.fontFamily = fontStyle;
+                sheet.style.color = inkColor;
+
+                // Configure CSS baseline styling matching standard ruled notebooks
+                sheet.style.fontSize = '17.5px';
+                sheet.style.lineHeight = '28px';
+
+                // Real ink edge bleeding filter
+                if (bleedStr > 0) {
+                    sheet.classList.add('apply-ink-bleed');
+                }
+
+                // Add real photographic 3D depth overlay
+                if (ambientLightingEnabled) {
+                    const lighting = document.createElement('div');
+                    lighting.className = "paper-lighting-overlay";
+                    sheet.appendChild(lighting);
+                }
+
+                // Header details
+                const header = document.createElement('div');
+                header.className = "border-b border-slate-300 pb-2 mb-6 font-sans text-[11px] text-slate-500 uppercase tracking-wide flex flex-col space-y-1 relative z-10 select-none";
+                
+                if (pageNum === 1) {
+                    header.innerHTML = `
+                        <div class="flex justify-between items-start font-bold text-slate-800">
+                            <span>${headerInstInput.value}</span>
+                            <span>ASSIGNMENT REPORT</span>
+                        </div>
+                        <div class="flex justify-between text-slate-500 font-semibold pt-0.5">
+                            <span>COURSE: ${headerDeptInput.value}</span>
+                            <span class="text-indigo-900 border-b border-indigo-200">${headerNameInput.value}</span>
+                        </div>
+                    `;
+                } else {
+                    header.innerHTML = `
+                        <div class="flex justify-between text-[10px] text-slate-400">
+                            <span>Health & Hygiene Assignment</span>
+                            <span>Page ${pageNum}</span>
+                        </div>
+                    `;
+                }
+                sheet.appendChild(header);
+
+                // Content area where text flows
+                const content = document.createElement('div');
+                content.className = "flex-1 overflow-hidden relative z-10 pl-12 pr-4"; /* keep words inside ruled margin line */
+                sheet.appendChild(content);
+
+                // Footer layout
+                const footer = document.createElement('div');
+                footer.className = "mt-4 text-center text-sm border-t border-dashed border-slate-200 pt-2 opacity-75 relative z-10";
+                
+                // Add organic footer page text
+                const footerSpan = document.createElement('span');
+                footerSpan.className = "inline-block";
+                footerSpan.style.transform = `rotate(${(Math.random() - 0.5) * 6}deg)`;
+                footerSpan.textContent = `- page ${pageNum} -`;
+                footer.appendChild(footerSpan);
+                sheet.appendChild(footer);
+
+                pagesContainer.appendChild(sheet);
+                return content;
+            }
+
+            let currentPageNum = 1;
+            let currentContentArea = createNewPage(currentPageNum);
+            let totalAddedHeight = 0;
+            const maxPageHeightPx = 820; // safe bounding box on A4 template height
+
+            // Render loop: process paragraphs
+            linesInput.forEach((line) => {
+                if (line.trim() === '') {
+                    const blankLine = document.createElement('div');
+                    blankLine.style.height = '28px';
+                    currentContentArea.appendChild(blankLine);
+                    totalAddedHeight += 28;
+                    return;
+                }
+
+                // Setup drift metrics for this entire line
+                // Gives a organic "wave" behavior to the written sentence
+                const lineDriftAngle = lineDriftVal > 0 ? (Math.random() - 0.5) * (lineDriftVal * 0.7) : 0;
+                const lineDriftY = lineDriftVal > 0 ? (Math.random() - 0.5) * (lineDriftVal * 1.5) : 0;
+
+                const sentenceContainer = document.createElement('div');
+                sentenceContainer.className = "mb-4 text-left leading-[28px] relative";
+                sentenceContainer.style.transform = `rotate(${lineDriftAngle}deg) translateY(${lineDriftY}px)`;
+                
+                // Split words to maintain wrapping
+                const words = line.split(' ');
+
+                words.forEach((word) => {
+                    if (word.trim() === '') return;
+
+                    // Word wrapper
+                    const wordSpan = document.createElement('span');
+                    wordSpan.className = "inline-block mr-2 whitespace-nowrap";
+
+                    // Highlight Headers, Questions and Steps with slightly stronger weighting
+                    const isTitle = word.startsWith('Question') || word.match(/^\d+(\.\d+)?$/) || word.startsWith('Step') || word.startsWith('1.') || word.startsWith('2.');
+                    if (isTitle) {
+                        wordSpan.style.fontWeight = 'bold';
+                    }
+
+                    // Introduce a natural correction mistake: strike through a typo randomly
+                    const wordLower = word.toLowerCase().replace(/[^a-z]/g, '');
+                    const triggerMistake = (mistakeRate > 0) && 
+                                           (commonMistakeWords.includes(wordLower)) && 
+                                           (Math.random() < (mistakeRate * 0.025));
+
+                    if (triggerMistake) {
+                        const typoSpan = document.createElement('span');
+                        typoSpan.className = "mistake-strike opacity-85 mr-2";
+                        // Slightly corrupt the letters to simulate typo
+                        const scrambledWord = word.replace(/[aeiou]/, 'x'); 
+                        for (let i = 0; i < scrambledWord.length; i++) {
+                            typoSpan.appendChild(applyLetterEngine(scrambledWord[i], jitterLevel));
+                        }
+                        sentenceContainer.appendChild(typoSpan);
+                    }
+
+                    // Append letters individually inside the word wrapper
+                    for (let i = 0; i < word.length; i++) {
+                        wordSpan.appendChild(applyLetterEngine(word[i], jitterLevel));
+                    }
+
+                    sentenceContainer.appendChild(wordSpan);
+                });
+
+                // Measure content
+                currentContentArea.appendChild(sentenceContainer);
+                const blockHeight = sentenceContainer.offsetHeight || 28;
+
+                // Handle overflow: push to fresh page
+                if (totalAddedHeight + blockHeight > maxPageHeightPx) {
+                    currentContentArea.removeChild(sentenceContainer);
+
+                    currentPageNum++;
+                    currentContentArea = createNewPage(currentPageNum);
+                    currentContentArea.appendChild(sentenceContainer);
+                    totalAddedHeight = blockHeight;
+                } else {
+                    totalAddedHeight += blockHeight;
+                }
+            });
+
+            // Update badge UI
+            pageCountBadge.innerHTML = `<i class="fa-regular fa-copy"></i> <span>Total Pages: ${currentPageNum}</span>`;
+        }
+    </script>
+</body>
+</html>
+
+```
